@@ -348,10 +348,11 @@
             }
 
             try {
+                const payload = { file_name: file_name, source_type: source_type };
                 const resp = await fetch('/api/convert/mp4-to-mp3', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ file_name, source_type })
+                    body: JSON.stringify(payload)
                 });
 
                 if (resp.ok) {
@@ -388,10 +389,16 @@
             }
 
             try {
+                const payload = {
+                    file_name: file_name,
+                    source_type: source_type,
+                    language: language
+                };
+
                 const resp = await fetch('/api/convert/audio-to-txt', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ file_name, source_type, language })
+                    body: JSON.stringify(payload)
                 });
 
                 if (resp.ok) {
@@ -427,10 +434,11 @@
             btn.disabled = true;
 
             try {
+                const payload = { file_name: file_name, source_type: source_type };
                 const resp = await fetch('/api/reanalyze', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ file_name, source_type })
+                    body: JSON.stringify(payload)
                 });
                 const updatedFile = await resp.json();
 

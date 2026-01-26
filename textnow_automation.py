@@ -3,6 +3,7 @@ import time
 import json
 import re
 import base64
+import requests
 from datetime import datetime
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -117,6 +118,58 @@ class TextNowBot:
         # Since the user wants to 'keep' the browser, we should probably NOT call quit.
         # We'll just detach.
         pass
+
+    def download_voicemails(self, phone_number):
+        """Finds and downloads voicemail audio files in the current conversation view."""
+        print(f"    [Action] Scanning for voicemails from {phone_number}...")
+        try:
+            # 1. Find all audio elements
+            audios = self.driver.find_elements(By.TAG_NAME, "audio")
+            if not audios:
+                print("    [Info] No audio elements found in conversation.")
+                return 0
+
+            download_count = 0
+            # Use today's date for filename if we can't get it from UI easily
+            date_str = datetime.now().strftime("%Y-%m-%d")
+            
+            headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+            }
+
+            for idx, au in enumerate(audios):
+                try:
+                    src = au.get_attribute("src")
+                    if not src or "voicemail-media.textnow.com" not in src:
+                        # Skip system sounds or other audio
+                        continue
+                    
+                    # Create unique filename
+                    filename = f"{date_str}_{phone_number}_{idx+1}.wav"
+                    filepath = os.path.join(self.download_dir, filename)
+                    
+                    if os.path.exists(filepath):
+                        # print(f"    [Skip] Voicemail already exists: {filename}")
+                        continue
+                    
+                    print(f"    [Download] Fetching: {filename}...")
+                    
+                    # Direct download via requests (works because token is in URL)
+                    resp = requests.get(src, headers=headers, timeout=15)
+                    if resp.status_code == 200:
+                        with open(filepath, "wb") as f:
+                            f.write(resp.content)
+                        print(f"    [Success] Saved voicemail: {filename} ({len(resp.content)} bytes)")
+                        download_count += 1
+                    else:
+                        print(f"    [Error] Download failed for {filename} (Status: {resp.status_code})")
+                except Exception as ex:
+                    print(f"    [Error] Problem with specific audio element: {ex}")
+            
+            return download_count
+        except Exception as e:
+            print(f"    [Error] in download_voicemails: {e}")
+            return 0
 
     def sync(self):
         # Ensure we are connected
@@ -484,11 +537,11 @@ class TextNowBot:
                             print(f"    [Error] sending SMS: {e}")
                     else:
                         print(f"    [Skip] Read message (skipped).")
-                        
-                        
-                    # 5. Voicemail Download Removed (Manual handling requested)
-                    # The user handles voicemail downloads manually via the UI.
-                    # We only focus on sending the auto-reply SMS above.
+                    
+                    # 5. Voicemail Download - Re-enabled
+                    # Always try to download audio if it's a voicemail/missed call,
+                    # even if it's read (if download_all_voicemails is True).
+                    self.download_voicemails(phone_number)
                     
                 except Exception as e:
                     print(f"  [Error] processing item {i}: {e}")
