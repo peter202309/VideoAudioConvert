@@ -13,6 +13,7 @@ app = FastAPI(title="China Eastern Call Processor")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 processor = AudioProcessor(config_path=CONFIG_PATH)
+print("--- Server Initialized with FFmpeg robustness fix ---")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # Serve static files for UI
@@ -67,11 +68,19 @@ class ReanalyzeRequest(BaseModel):
 @app.post("/api/reanalyze")
 def reanalyze_file(req: ReanalyzeRequest):
     """Manually triggers AI re-analysis for a specific file."""
-    processor.reload_config()
-    result = processor.reanalyze(req.file_name, req.source_type)
-    if "error" in result:
-        raise HTTPException(status_code=500, detail=result["error"])
-    return result
+    try:
+        processor.reload_config()
+        print(f"Manual re-analysis trigger: {req.file_name}")
+        result = processor.reanalyze(req.file_name, req.source_type)
+        if "error" in result:
+            raise HTTPException(status_code=500, detail=result["error"])
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
 
 @app.get("/api/files")
 def get_files():
@@ -132,7 +141,7 @@ def get_files():
 class ForceRequest(BaseModel):
     file_name: str
     source_type: str
-    language: str = None  # Optional: "en", "zh", etc.
+    language: Optional[str] = None  # Optional: "en", "zh", etc.
 
 @app.post("/api/convert/mp4-to-mp3")
 def force_mp4_to_mp3(req: ForceRequest):
@@ -163,25 +172,34 @@ def force_mp4_to_mp3(req: ForceRequest):
 @app.post("/api/convert/audio-to-txt")
 def force_audio_to_txt(req: ForceRequest):
     """Force re-transcribe Audio to TXT."""
-    processor.reload_config()
-    
-    if req.source_type == "Video":
-        audio_path = os.path.join(processor.config["AUDIO_DIR"], f"{req.file_name}.mp3")
-        out_dir = processor.config["TXT_DIR"]
-    elif req.source_type == "Phone":
-        audio_path = os.path.join(processor.config["WAV_DIR"], f"{req.file_name}.wav")
-        out_dir = processor.config["WAV_TXT_DIR"]
-    else:
-        raise HTTPException(status_code=400, detail="Invalid source type")
+    try:
+        processor.reload_config()
         
-    if not os.path.exists(audio_path):
-        raise HTTPException(status_code=404, detail="Audio file not found")
+        if req.source_type == "Video":
+            audio_path = os.path.join(processor.config["AUDIO_DIR"], f"{req.file_name}.mp3")
+            out_dir = processor.config["TXT_DIR"]
+        elif req.source_type == "Phone":
+            audio_path = os.path.join(processor.config["WAV_DIR"], f"{req.file_name}.wav")
+            out_dir = processor.config["WAV_TXT_DIR"]
+        else:
+            raise HTTPException(status_code=400, detail="Invalid source type")
+            
+        if not os.path.exists(audio_path):
+            raise HTTPException(status_code=404, detail=f"Audio file not found: {audio_path}")
+            
+        print(f"Manual transcription trigger: {req.file_name} (Language: {req.language})")
+        result = processor.transcribe(audio_path, out_dir, force=True, language=req.language)
         
-    result = processor.transcribe(audio_path, out_dir, force=True, language=req.language)
-    if not result:
-        raise HTTPException(status_code=500, detail="Transcription failed")
-        
-    return result
+        if not result:
+            raise HTTPException(status_code=500, detail="Transcription failed. Check server console for errors.")
+            
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
 
 @app.get("/api/audio/{source_type}/{file_name}")
 def get_audio(source_type: str, file_name: str):
@@ -264,7 +282,7 @@ async def textnow_manual_send(request: Request):
         # Create a temporary script to send the message
         script_path = os.path.join(os.path.dirname(__file__), "temp_manual_send.py")
         
-        script_content = f'''
+        script_content = r'''
 import time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -292,22 +310,34 @@ try:
         print("ERROR: Input box not found")
         exit(1)
     
-    # Send message with SHIFT+ENTER for line breaks
-    lines = MESSAGE.split('\\n')
-    for idx, line in enumerate(lines):
-        input_box.send_keys(line)
-        if idx < len(lines) - 1:
-            input_box.send_keys(Keys.SHIFT, Keys.ENTER)
-            time.sleep(0.1)
+    # Ensure focus and clear existing content
+    input_box.click()
+    time.sleep(0.2)
+    input_box.send_keys(Keys.CONTROL + "a")
+    input_box.send_keys(Keys.BACKSPACE)
+    time.sleep(0.2)
     
-    time.sleep(0.5)
+    # Use Javascript to insert the entire text block at once.
+    driver.execute_script("""
+        var text = arguments[0];
+        var el = arguments[1];
+        el.focus();
+        if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+            el.value = text;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+            document.execCommand('insertText', false, text);
+        }
+    """, MESSAGE, input_box)
+    
+    time.sleep(1.0)
     input_box.send_keys(Keys.ENTER)
     print("SUCCESS")
     
 except Exception as e:
-    print(f"ERROR: {{e}}")
+    print(f"ERROR: {e}")
     exit(1)
-'''
+'''.replace('{message}', message)
         
         # Write temp script
         with open(script_path, 'w', encoding='utf-8') as f:

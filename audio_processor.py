@@ -1,14 +1,41 @@
+
 import os
-import whisper
-import json
 import subprocess
+import json
+
+# --- VERY EARLY FFmpeg Discovery ---
+# This MUST run before whisper or moviepy imports as they may check environment on load
+def find_ffmpeg_early():
+    try:
+        # Check standard PATH first
+        subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True)
+        return True
+    except:
+        # Search WinGet and common locations
+        local_app_data = os.environ.get("LOCALAPPDATA", "")
+        winget_path = os.path.join(local_app_data, "Microsoft", "WinGet", "Packages")
+        
+        if os.path.exists(winget_path):
+            # Prioritize Gyan.FFmpeg which we installed earlier
+            for root, dirs, files in os.walk(winget_path):
+                if "ffmpeg.exe" in files:
+                    bin_dir = os.path.abspath(root)
+                    os.environ["PATH"] = bin_dir + os.pathsep + os.environ["PATH"]
+                    os.environ["FFMPEG_BINARY"] = os.path.join(bin_dir, "ffmpeg.exe")
+                    print(f"--- Global FFmpeg Discovery: Found and configured: {bin_dir} ---")
+                    return True
+        return False
+
+find_ffmpeg_early()
+
+# Now import libraries that depend on ffmpeg
+import whisper
 from moviepy import VideoFileClip
 from ai_service import AIService
 
 class AudioProcessor:
     def __init__(self, config_path="config.json"):
         self.config_path = config_path
-        self.ensure_ffmpeg()
         self.reload_config()
         self.whisper_model = None
 
@@ -17,23 +44,6 @@ class AudioProcessor:
         with open(self.config_path, 'r', encoding='utf-8') as f:
             self.config = json.load(f)
         self.ai = AIService(self.config)
-
-    def ensure_ffmpeg(self):
-        """检测 ffmpeg 是否可用，如果不可用尝试在 WinGet 路径中寻找"""
-        try:
-            subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True)
-            return True
-        except (subprocess.CalledProcessError, FileNotFoundError):
-            # 尝试寻找 WinGet 安装的 ffmpeg
-            winget_base = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages")
-            if os.path.exists(winget_base):
-                for root, dirs, files in os.walk(winget_base):
-                    if "ffmpeg.exe" in files:
-                        ffmpeg_dir = os.path.abspath(root)
-                        os.environ["PATH"] += os.pathsep + ffmpeg_dir
-                        print(f"检测到 ffmpeg 路径: {ffmpeg_dir}")
-                        return True
-            return False
 
     def _get_whisper(self):
         if self.whisper_model is None:
@@ -66,7 +76,6 @@ class AudioProcessor:
                 video.audio.write_audiofile(mp3_path, logger=None)
                 video.close()
                 return mp3_path
-            video.close()
             video.close()
         except Exception as e:
             print(f"Error converting video {video_path}: {e}")
@@ -101,6 +110,14 @@ class AudioProcessor:
             return {"error": str(e)}
 
     def transcribe(self, audio_path, output_dir, force=False, language=None):
+        # Handle language string variations
+        if isinstance(language, str):
+            lang_clean = language.strip().lower()
+            if lang_clean in ["auto", "", "null", "none"]:
+                language = None
+            else:
+                language = lang_clean
+
         base_name = os.path.splitext(os.path.basename(audio_path))[0]
         txt_path = os.path.join(output_dir, f"{base_name}.txt")
         json_path = os.path.join(output_dir, f"{base_name}.json")
@@ -111,10 +128,14 @@ class AudioProcessor:
                 return json.load(f)
 
         print(f"  [Whisper] 正在转录文字: {base_name} (Language: {language or 'Auto'}) ...")
+        
+        if not os.path.exists(audio_path):
+            print(f"  [Error] 音频文件不存在: {audio_path}")
+            return None
+
         try:
             model = self._get_whisper()
-            # Enable verbose to show progress in the console
-            # language: 'en', 'zh', etc. or None for auto
+            # Whisper call should now see updated PATH for ffmpeg
             result = model.transcribe(audio_path, verbose=True, language=language)
             text = result["text"]
 
@@ -135,6 +156,8 @@ class AudioProcessor:
             return analysis
         except Exception as e:
             print(f"Error transcribing {audio_path}: {e}")
+            # Try to print path for debugging
+            # print(f"DEBUG PATH in process: {os.environ.get('PATH')}")
         return None
 
     def process_all(self):

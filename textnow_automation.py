@@ -415,16 +415,29 @@ class TextNowBot:
                                         pass
                                         
                                 if input_box:
-                                    # CRITICAL: TextNow sends message on ENTER
-                                    # We need to use SHIFT+ENTER for line breaks
-                                    lines = SMS_TEMPLATE.split('\n')
-                                    for idx, line in enumerate(lines):
-                                        input_box.send_keys(line)
-                                        # Add line break if not the last line
-                                        if idx < len(lines) - 1:
-                                            input_box.send_keys(Keys.SHIFT, Keys.ENTER)
+                                    # Ensure focus and clear existing content
+                                    input_box.click()
+                                    time.sleep(0.2)
+                                    input_box.send_keys(Keys.CONTROL + "a")
+                                    input_box.send_keys(Keys.BACKSPACE)
+                                    time.sleep(0.2)
                                     
-                                    time.sleep(1)
+                                    # Use Javascript to insert the entire text block at once.
+                                    # This avoids the "typing race condition" with the web app's reactive UI.
+                                    # We use document.execCommand('insertText') which is very reliable for contenteditables.
+                                    self.driver.execute_script("""
+                                        var text = arguments[0];
+                                        var el = arguments[1];
+                                        el.focus();
+                                        if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+                                            el.value = text;
+                                            el.dispatchEvent(new Event('input', { bubbles: true }));
+                                        } else {
+                                            document.execCommand('insertText', false, text);
+                                        }
+                                    """, SMS_TEMPLATE, input_box)
+                                    
+                                    time.sleep(1.0) # Wait for UI to catch up
                                     # Now send the complete message
                                     input_box.send_keys(Keys.ENTER)
                                     count_processed += 1
@@ -479,9 +492,6 @@ class TextNowBot:
                     
                 except Exception as e:
                     print(f"  [Error] processing item {i}: {e}")
-                    
-                except Exception as e:
-                    print(f"  [Error] processing item {i}: {e}")
                     continue
             
             print(f"Sync complete. Sent {count_processed} replies.")
@@ -497,7 +507,7 @@ class TextNowBot:
 if __name__ == "__main__":
     # Load config to get path
     config_path = "config.json"
-    audio_dir = "C:\\Users\\DELL-MUYYZ04\\Videos\\TEXTNOW\\PhoneReCO"
+    audio_dir = "C:\\Antigravity\\VideoAudioConvert\\data\\PhoneReCO"
     if os.path.exists(config_path):
         with open(config_path, 'r') as f:
             cfg = json.load(f)
