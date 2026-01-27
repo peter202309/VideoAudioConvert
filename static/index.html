@@ -206,6 +206,9 @@
             renderFileList();
         }
 
+        let selectedFileName = null;
+        let selectedSourceType = null;
+
         function renderFileList() {
             const list = document.getElementById('fileList');
             list.innerHTML = `
@@ -235,7 +238,6 @@
             });
 
             const renderGroup = (container, typeGroups) => {
-                // Sort dates descending
                 const dates = Object.keys(typeGroups).sort().reverse();
                 if (dates.length === 0) {
                     container.innerHTML = '<div style="padding:10px; opacity:0.5; font-size:0.8rem;">No records found</div>';
@@ -250,7 +252,8 @@
 
                     typeGroups[date].forEach(file => {
                         const item = document.createElement('div');
-                        item.className = `file-item ${file.is_urgent ? 'urgent' : ''} ${file.called_back ? 'done' : ''}`;
+                        const isActive = file.file_name === selectedFileName && file.source_type === selectedSourceType;
+                        item.className = `file-item ${file.is_urgent ? 'urgent' : ''} ${file.called_back ? 'done' : ''} ${isActive ? 'active' : ''}`;
                         item.innerHTML = `
                             <div class="title">${file.file_name}</div>
                             <div class="meta">${file.detected_language} ${file.is_urgent ? ' • 🚨 Urgent' : ''} ${file.called_back ? ' • ✅ Done' : ''}</div>
@@ -266,6 +269,9 @@
         }
 
         function selectFile(file, element) {
+            selectedFileName = file.file_name;
+            selectedSourceType = file.source_type;
+
             document.querySelectorAll('.file-item').forEach(el => el.classList.remove('active'));
             if (element) element.classList.add('active');
 
@@ -279,8 +285,8 @@
                         <div class="meta" style="margin-bottom: 1rem;">Source: ${file.source_type} | Language: ${file.detected_language}</div>
                         
                         <!-- Callback Status Toggle -->
-                        <div class="status-toggle ${file.called_back ? 'active' : ''}" onclick="toggleCalledBack('${file.file_name}', '${file.source_type}', this)">
-                            <input type="checkbox" ${file.called_back ? 'checked' : ''} onclick="event.stopPropagation()">
+                        <div class="status-toggle ${file.called_back ? 'active' : ''}" onclick="toggleCalledBack('${file.file_name}', '${file.source_type}', this, event)">
+                            <input type="checkbox" ${file.called_back ? 'checked' : ''}>
                             <label>Mark as Called Back</label>
                         </div>
                     </div>
@@ -330,9 +336,15 @@
             `;
         }
 
-        async function toggleCalledBack(file_name, source_type, element) {
-            const checkbox = element.querySelector('input');
-            const newStatus = !checkbox.checked;
+        async function toggleCalledBack(file_name, source_type, container, event) {
+            const checkbox = container.querySelector('input');
+
+            // If the user clicked the div but not the checkbox itself, manually toggle the checkbox
+            if (event.target !== checkbox) {
+                checkbox.checked = !checkbox.checked;
+            }
+
+            const newStatus = checkbox.checked;
 
             try {
                 const resp = await fetch('/api/called-back', {
@@ -346,18 +358,22 @@
                 });
 
                 if (resp.ok) {
-                    checkbox.checked = newStatus;
-                    if (newStatus) element.classList.add('active');
-                    else element.classList.remove('active');
+                    if (newStatus) container.classList.add('active');
+                    else container.classList.remove('active');
 
-                    // Update local data and re-render the list item
+                    // Update local data
                     const file = currentFiles.find(f => f.file_name === file_name && f.source_type === source_type);
-                    if (file) file.called_back = newStatus;
-                    renderFileList();
+                    if (file) {
+                        file.called_back = newStatus;
+                        // IMPORTANT: Refresh the list to show the cross-out effect
+                        renderFileList();
+                    }
                 } else {
+                    checkbox.checked = !newStatus; // Rollback
                     alert('Failed to update status');
                 }
             } catch (e) {
+                checkbox.checked = !newStatus; // Rollback
                 alert('Request failed: ' + e);
             }
         }
