@@ -61,6 +61,30 @@ class AudioProcessor:
             if not os.path.exists(d):
                 os.makedirs(d)
 
+    def get_file_path(self, file_name, source_type, ext=".json"):
+        """Get path to the JSON/TXT result file."""
+        out_dir = self.config["TXT_DIR"] if source_type == "Video" else self.config["WAV_TXT_DIR"]
+        return os.path.join(out_dir, f"{file_name}{ext}")
+
+    def set_called_back(self, file_name, source_type, status):
+        """Updates the called_back status in the analysis JSON."""
+        json_path = self.get_file_path(file_name, source_type, ".json")
+        if not os.path.exists(json_path):
+            return False
+            
+        try:
+            with open(json_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            
+            data["called_back"] = status
+            
+            with open(json_path, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=4)
+            return True
+        except Exception as e:
+            print(f"Error updating called_back status: {e}")
+            return False
+
     def process_video_to_mp3(self, video_path, force=False):
         base_name = os.path.splitext(os.path.basename(video_path))[0]
         mp3_path = os.path.join(self.config["AUDIO_DIR"], f"{base_name}.mp3")

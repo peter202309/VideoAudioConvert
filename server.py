@@ -144,6 +144,11 @@ class ForceRequest(BaseModel):
     source_type: str
     language: Optional[str] = None  # Optional: "en", "zh", etc.
 
+class CalledBackRequest(BaseModel):
+    file_name: str
+    source_type: str
+    status: bool
+
 @app.post("/api/convert/mp4-to-mp3")
 def force_mp4_to_mp3(req: ForceRequest):
     """Force re-extract MP3 from Video."""
@@ -225,6 +230,14 @@ def delete_file(source_type: str, file_name: str):
         # It's possible files are already gone, but we return success to clear UI
         return {"status": "success", "message": "Record cleaned up (files might be already missing)"}
     return {"status": "success", "message": f"Record {file_name} deleted successfully"}
+
+@app.post("/api/called-back")
+def update_called_back(req: CalledBackRequest):
+    """Updates the called back status for a record."""
+    success = processor.set_called_back(req.file_name, req.source_type, req.status)
+    if not success:
+        raise HTTPException(status_code=500, detail="Failed to update status")
+    return {"status": "success", "called_back": req.status}
 
 @app.post("/api/process")
 async def run_processing():

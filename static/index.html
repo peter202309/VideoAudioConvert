@@ -250,10 +250,10 @@
 
                     typeGroups[date].forEach(file => {
                         const item = document.createElement('div');
-                        item.className = `file-item ${file.is_urgent ? 'urgent' : ''}`;
+                        item.className = `file-item ${file.is_urgent ? 'urgent' : ''} ${file.called_back ? 'done' : ''}`;
                         item.innerHTML = `
                             <div class="title">${file.file_name}</div>
-                            <div class="meta">${file.detected_language} ${file.is_urgent ? ' • 🚨 Urgent' : ''}</div>
+                            <div class="meta">${file.detected_language} ${file.is_urgent ? ' • 🚨 Urgent' : ''} ${file.called_back ? ' • ✅ Done' : ''}</div>
                         `;
                         item.onclick = () => selectFile(file, item);
                         container.appendChild(item);
@@ -276,7 +276,13 @@
                 <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                     <div>
                         <h2 style="margin-bottom: 0.5rem;">${file.file_name}</h2>
-                        <div class="meta" style="margin-bottom: 2rem;">Source: ${file.source_type} | Language: ${file.detected_language}</div>
+                        <div class="meta" style="margin-bottom: 1rem;">Source: ${file.source_type} | Language: ${file.detected_language}</div>
+                        
+                        <!-- Callback Status Toggle -->
+                        <div class="status-toggle ${file.called_back ? 'active' : ''}" onclick="toggleCalledBack('${file.file_name}', '${file.source_type}', this)">
+                            <input type="checkbox" ${file.called_back ? 'checked' : ''} onclick="event.stopPropagation()">
+                            <label>Mark as Called Back</label>
+                        </div>
                     </div>
                     <div class="actions-group" style="display: flex; gap: 0.5rem; flex-direction: column; align-items: flex-end;">
                          <button id="playBtn" class="btn-primary" style="background: var(--success); display: flex; align-items: center; gap: 0.5rem; width: 100%; justify-content: center;" onclick="toggleAudio('/api/audio/${file.source_type}/${encodeURIComponent(file.file_name)}')">
@@ -322,6 +328,38 @@
                     <div id="replyText" style="white-space: pre-wrap;">${file.suggested_reply}</div>
                 </div>
             `;
+        }
+
+        async function toggleCalledBack(file_name, source_type, element) {
+            const checkbox = element.querySelector('input');
+            const newStatus = !checkbox.checked;
+
+            try {
+                const resp = await fetch('/api/called-back', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        file_name: file_name,
+                        source_type: source_type,
+                        status: newStatus
+                    })
+                });
+
+                if (resp.ok) {
+                    checkbox.checked = newStatus;
+                    if (newStatus) element.classList.add('active');
+                    else element.classList.remove('active');
+
+                    // Update local data and re-render the list item
+                    const file = currentFiles.find(f => f.file_name === file_name && f.source_type === source_type);
+                    if (file) file.called_back = newStatus;
+                    renderFileList();
+                } else {
+                    alert('Failed to update status');
+                }
+            } catch (e) {
+                alert('Request failed: ' + e);
+            }
         }
 
         function toggleTranscript(btn, elementId) {
