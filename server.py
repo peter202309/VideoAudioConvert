@@ -131,6 +131,7 @@ def get_files():
                             ts = os.path.getmtime(json_full_path)
                             
                         data["file_date"] = datetime.fromtimestamp(ts).strftime('%Y-%m-%d')
+                        data["timestamp"] = ts
                         
                         all_results.append(data)
                 except Exception as e:

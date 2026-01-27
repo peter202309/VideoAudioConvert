@@ -221,10 +221,10 @@
             // Group by Source -> Date
             const groups = { Phone: {}, Video: {} };
 
-            // Sort files by date descending, then urgency
+            // Sort files: Urgency first, then timestamp descending
             currentFiles.sort((a, b) => {
-                if (b.file_date !== a.file_date) return b.file_date.localeCompare(a.file_date);
-                return b.is_urgent - a.is_urgent;
+                if (!!b.is_urgent !== !!a.is_urgent) return (b.is_urgent ? 1 : 0) - (a.is_urgent ? 1 : 0);
+                return (b.timestamp || 0) - (a.timestamp || 0);
             });
 
             currentFiles.forEach(file => {
